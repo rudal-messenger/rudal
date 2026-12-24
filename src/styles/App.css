@@ -74,3 +74,134 @@ html,body,#root{height:100%;margin:0;background:var(--bg)}
 
 /* loading */
 .loading-screen{display:flex;align-items:center;justify-content:center;height:100vh;font-size:18px;color:var(--muted)}
+
+/* Mobile messenger layout */
+@media (max-width: 760px) {
+  .rudal-shell {
+    --mobile-gutter: clamp(12px, 4vw, 20px);
+    --mobile-nav-height: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  .rudal-shell:not(.mobile-chat-open) { padding-bottom: var(--mobile-nav-height); }
+  .rudal-shell .mobile-bottom-nav { height: var(--mobile-nav-height); }
+  .rudal-shell .mobile-bottom-nav .mobile-nav-button.active { background: transparent; }
+
+  body:not(.dark-mode) .rudal-shell :is(.sidebar-left, .profile-header, .global-search,
+    .sidebar-content, .chat-list, .mobile-bottom-nav),
+  body:not(.dark-mode) .rudal-shell .chat-window:not(.flyr-chat-background)
+    > :is(.chat-header, .messages-container, .input-bar) {
+    background: #fff !important;
+  }
+
+  .rudal-shell .sidebar-left .profile-header {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) var(--mobile-gutter) 6px !important;
+    align-items: center !important;
+    gap: 10px;
+  }
+  .rudal-shell .profile-header :is(.profile-avatar-wrapper, .profile-avatar),
+  .rudal-shell .chat-header :is(.chat-header-avatar-wrapper, .chat-header-avatar) {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .rudal-shell .profile-header .profile-info { flex: 1; min-width: 0; }
+  .rudal-shell .profile-header .profile-top-row { width: 100%; justify-content: space-between; }
+  .rudal-shell .profile-header .settings-btn {
+    position: absolute;
+    right: var(--mobile-gutter);
+    top: env(safe-area-inset-top, 0px);
+    bottom: 0;
+    margin: auto 0;
+    width: 40px;
+    height: 40px;
+    background: transparent;
+  }
+  .rudal-shell .profile-header .profile-name { max-width: calc(100% - 44px); font-size: 17px; }
+  .rudal-shell .sidebar-left .profile-header .profile-info .status-toggle {
+    margin-top: 1px !important;
+    max-width: calc(100% - 44px);
+  }
+  .rudal-shell .sidebar-left > .global-search {
+    padding: 2px var(--mobile-gutter) 10px !important;
+    border: 0 !important;
+  }
+  .rudal-shell .global-search input {
+    height: 38px;
+    padding: 0 44px 0 12px;
+    border: 0;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+  body:not(.dark-mode) .rudal-shell .global-search input { background: #f1f1f2; }
+  .rudal-shell .global-search .dialpad-btn {
+    top: 1px;
+    right: var(--mobile-gutter);
+    transform: none;
+    width: 40px;
+    height: 40px;
+  }
+
+  .rudal-shell .sidebar-content,
+  .rudal-shell .sidebar-content .chat-list { padding: 0; margin: 0; }
+  .rudal-shell .chat-list .chat-item {
+    display: grid;
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: 15px;
+    min-height: 72px;
+    padding: 9px var(--mobile-gutter);
+    border: 0;
+    margin: 0;
+  }
+  .rudal-shell .chat-list :is(.chat-avatar-wrapper, .chat-avatar) {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .rudal-shell .sidebar-left :is(.profile-avatar-wrapper, .chat-avatar-wrapper) .avatar-status {
+    right: 0;
+    bottom: 0;
+  }
+  .rudal-shell .chat-list .chat-info { min-width: 0; margin: 0; gap: 4px; }
+  .rudal-shell .chat-list .chat-name { font-size: 17px; font-weight: 500; }
+  .rudal-shell .chat-list .chat-preview { font-size: 15px; line-height: 1.3; }
+  .rudal-shell :is(.chat-list .chat-name, .chat-list .chat-preview,
+    .profile-header .profile-name, .chat-header-status) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .rudal-shell .chat-window .chat-header {
+    padding: calc(7px + env(safe-area-inset-top, 0px)) 8px 7px;
+    gap: clamp(4px, 2vw, 10px);
+    justify-content: flex-start;
+  }
+  .rudal-shell .chat-header .chat-header-name { font-size: 17px; font-weight: 600; }
+  .rudal-shell .chat-header .chat-header-buttons { gap: 0; }
+  .rudal-shell .chat-header .chat-header-buttons button {
+    width: clamp(36px, 11vw, 46px);
+    height: 44px;
+    background: transparent;
+    padding: 0;
+    font-size: 18px;
+  }
+  .rudal-shell .chat-window .input-bar {
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px));
+    border-top: 0;
+  }
+  .rudal-shell .input-bar textarea {
+    min-height: 46px;
+    border-radius: 23px;
+    line-height: 22px;
+    padding: 11px 15px;
+  }
+  .rudal-shell .input-bar .request-bar {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    text-align: center;
+    padding: 16px;
+    border-radius: 10px;
+  }
+}
