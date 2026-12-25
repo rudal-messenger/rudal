@@ -44,6 +44,7 @@ const ChatWindow = forwardRef(function ChatWindow(
     onlineIds,
     onAddPeople,
     onBack,
+    onRequestDecision,
   },
   ref
 ){
@@ -73,7 +74,7 @@ const [showBlockConfirm, setShowBlockConfirm] = useState(false);
 const [blockedBy, setBlockedBy] = useState(chat?.blocked_by || null);
 const iBlockedThem = blockedBy === me?.id;
 const theyBlockedMe = blockedBy && blockedBy !== me?.id;
-const isBlocked = !isFlyr && !!blockedBy;
+const isBlocked = !isFlyr && !!(blockedBy || chat?.blocked_by);
 const [showBlockedInfo, setShowBlockedInfo] = useState(false);
 
 
@@ -157,37 +158,27 @@ useEffect(() => {
 }, [chat?.id]);
 
 
-const handleDecline = async () => {
-  if (!chat?.id || !me?.id) return;
+const [deciding, setDeciding] = useState(false);
+const [decisionError, setDecisionError] = useState("");
 
-  const { error } = await supabase
-    .from("chats")
-    .update({
-      blocked_by: me.id,
-    })
-    .eq("id", chat.id);
-
-  if (error) {
-    console.error("decline failed", error);
-    return;
+async function decideRequest(accept) {
+  if (!me?.id || !chat?.id || !isRequest || deciding || isBlocked) return;
+  const patch = accept ? { chat_status: "accepted" } : { blocked_by: me.id };
+  setDeciding(true);
+  setDecisionError("");
+  try {
+    const { data, error } = await supabase.from("chats")
+      .update(patch).eq("id", chat.id).eq("chat_status", "pending")
+      .neq("initiator_id", me.id).is("blocked_by", null)
+      .select("id").single();
+    if (error || !data) throw error || new Error("Request unavailable");
+    onRequestDecision(chat.id, patch);
+  } catch (error) {
+    setDecisionError("Could not update this request. Please try again.");
+  } finally {
+    setDeciding(false);
   }
-
-  window.dispatchEvent(new Event("rudal-chat-created"));
-};
-
-
-
-const handleAccept = async () => {
-  if (!chat?.id) return;
-
-  await supabase
-    .from("chats")
-    .update({ chat_status: "accepted" })
-    .eq("id", chat.id);
-
-  // 🔥 reload chats (same as SidebarLeft)
-  window.dispatchEvent(new Event("rudal-chat-created"));
-};
+}
 
 const handleBlockUser = async () => {
   if (!chat?.id || !me?.id) return;
@@ -675,6 +666,7 @@ useEffect(() => {
   };
 
   const handleInput = (e) => {
+  if (isRequest || isBlocked) return;
   setText(e.target.value);
 
   if (!isFlyr) {
@@ -687,7 +679,7 @@ const sendMessage = async () => {
   const trimmed = text.trim();
 
   if (!trimmed || !me?.id || !chat?.id) return;
-  if (isBlocked) return;
+  if (isBlocked || isRequest) return;
 
   if (isFlyr) {
   if (flyrSending.current) return;
@@ -961,7 +953,7 @@ useEffect(() => {
 
 const startVoiceCall = async ({ video = false } = {}) => {
   if (chat?.is_group || isFlyr) return;
-  if (isBlocked) return;
+  if (isBlocked || isRequest) return;
 
   const userId = me?.id;
   if (!userId || !chat?.id) {
@@ -1211,7 +1203,7 @@ const statusText = {
         </div>
 
         <div className="hover-card-buttons">
-          <button onClick={startVoiceCall}>📞 Call</button>
+          {!isRequest && !isBlocked && <button onClick={startVoiceCall}>📞 Call</button>}
           <button
     className="block-btn"
     onClick={() => setShowBlockConfirm(true)}
@@ -1396,30 +1388,18 @@ const statusText = {
       )}
 
     </div>
-  ) : !isFlyr && !chat?.is_group && chat?.chat_status === "pending" ? (
-    
-    chat?.initiator_id === me?.id ? (
-      <div className="request-bar">
-        <span>Message request sent.</span>
+  ) : isRequest ? (
+    <div className="request-bar">
+      <span className="request-text" role="status">
+        {decisionError || "Accept this request to reply"}
+      </span>
+      <div className="request-buttons">
+        <button type="button" className="accept-btn" disabled={deciding} onClick={() => decideRequest(true)}>Accept</button>
+        <button type="button" className="decline-btn" disabled={deciding} onClick={() => decideRequest(false)}>Decline</button>
       </div>
-    ) : (
-      <div className="request-bar">
-        <span className="request-text">
-          Accept this request to start chatting
-        </span>
-
-        <div className="request-buttons">
-          <button className="accept-btn" onClick={handleAccept}>
-            Accept
-          </button>
-          <button className="decline-btn" onClick={handleDecline}>
-            Decline
-          </button>
-        </div>
-      </div>
-    )
-
+    </div>
   ) : (
+    <>
     <textarea
   placeholder={
     e2eeFailed && !chat.is_group && !isFlyr
@@ -1435,6 +1415,14 @@ const statusText = {
 }
   rows={1}
 />
+    {!isFlyr && !chat.is_group && chat.chat_status === "pending" && (
+      <button type="button" aria-label="Send message" onClick={sendMessage}
+        disabled={!text.trim() || e2eeFailed || !sharedKey}
+        style={{ border: 0, borderRadius: 24, width: 44, height: 44, flexShrink: 0,
+          background: "#0078d4", color: "white", fontSize: 23, cursor: "pointer",
+          opacity: text.trim() && sharedKey ? 1 : 0.5 }}>↑</button>
+    )}
+    </>
   )}
 </div>
 
