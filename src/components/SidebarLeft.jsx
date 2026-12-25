@@ -345,7 +345,9 @@ const filteredChats = normalChats.filter((c) =>
       {/* ===== UPDATED PROFILE HEADER ===== */}
 <div className="profile-header">
 
-  <div className="profile-avatar-wrapper">
+  <button type="button" className="profile-avatar-wrapper" aria-label="Profile and settings"
+    style={{ padding: 0, border: 0, background: "transparent", cursor: "pointer" }}
+    onClick={onOpenSettings}>
   <img
     src={me?.avatar || "https://fvikcpdlrduilqwetkbd.supabase.co/storage/v1/object/public/avatars/user-avatars/rudal-default.jpg"}
     alt="Profile"
@@ -357,7 +359,7 @@ const filteredChats = normalChats.filter((c) =>
   />
 
   <span className={`avatar-status ${me?.status || "online"}`}></span>
-</div>
+</button>
 
   <div className="profile-info">
     <div className="profile-top-row">
@@ -365,7 +367,7 @@ const filteredChats = normalChats.filter((c) =>
         {displayName}
       </div>
 
-      <button className="settings-btn" onClick={onOpenSettings}>
+      <button aria-label="Settings" className="settings-btn" onClick={onOpenSettings}>
         ⋯
       </button>
     </div>
@@ -414,8 +416,16 @@ const filteredChats = normalChats.filter((c) =>
       {currentTab === "Chats" && (
         <>
           <style>{`
-            .rudal-compose { display: none; }
+            .rudal-compose, .mobile-inbox-title { display: none; }
             @media (max-width: 760px) {
+              .mobile-inbox-title {
+                display: block;
+                margin: 6px var(--mobile-gutter) 4px;
+                font-size: 14px;
+                font-weight: 600;
+                color: inherit;
+                opacity: .84;
+              }
               .rudal-shell:not(.mobile-chat-open) .rudal-compose {
                 position: fixed;
                 right: max(18px, env(safe-area-inset-right, 0px));
@@ -572,6 +582,7 @@ const filteredChats = normalChats.filter((c) =>
       <div className="sidebar-content">
         {currentTab === "Chats" && (
   <div className="chat-list">
+    {!picking && !searchText && <h2 className="mobile-inbox-title">Chats</h2>}
     {picking && opening && <div role="status">Opening chat…</div>}
     {picking && pickerError && <div role="alert">{pickerError}</div>}
     {picking || searchText.length > 0 ? (
