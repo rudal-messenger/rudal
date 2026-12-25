@@ -9,7 +9,6 @@ import callsIcon from "../assets/tabs/calls.png";
 import callsIconSelected from "../assets/tabs/calls-selected.png";
 import { openOrCreateDm } from "./chat/chatRequests";
 import {
-  ensureFlyrChat,
   FLYR_USER_ID,
   isFlyrChat,
 } from "../utils/flyr";
@@ -42,6 +41,8 @@ export default function SidebarLeft({
    calendar = [],
    activeChatId,
    onSelectChat,
+   onDirectChat,
+   inboxReady,
    onOpenSettings,
    onStatusChange,
    onlineIds = new Set(),
@@ -55,7 +56,7 @@ export default function SidebarLeft({
 const [searchText, setSearchText] = useState("");
 const searchInput = React.useRef(null);
 const [picking, setPicking] = useState(false);
-const [opening, setOpening] = useState(false);
+const [opening, setOpening] = useState(null);
 const [pickerError, setPickerError] = useState("");
 
 function closePicker() {
@@ -79,159 +80,43 @@ const [searchResults, setSearchResults] = useState([]);
 
 
 
-async function openOrCreateChatWith(user) {
-
-  const meId = me?.id;
-  const otherId = user?.id;
-
-  console.log("DM FUNCTION INPUT:", meId, otherId);
-
-  if (!meId || !otherId) {
-  console.warn("DM skipped because ids missing", { meId, otherId });
-  return { blocked: false };
+// Search reflects persisted direct chats, never shared groups.
+const directByUser = new Map();
+for (const c of chats) {
+  if (c.is_group || !c.otherId) continue;
+  const prior = directByUser.get(c.otherId);
+  if (!prior || c.blocked_by || (!prior.blocked_by && c.chat_status === "accepted")) {
+    directByUser.set(c.otherId, c);
+  }
 }
 
+async function requestChat(user) {
+  if (opening || !inboxReady || !me?.id || !user?.id || user.id === me.id) return;
+  setOpening(user.id);
+  setPickerError("");
   try {
-
-    const res = await openOrCreateDm(meId, otherId);
-
-    if (!res?.chatId) return;
-
-
-    onSelectChat && onSelectChat({ id: res.chatId });
-
-// 🔥 tell MainApp to reload chats
-window.dispatchEvent(new Event("rudal-chat-created"));
-
-    setCurrentTab("Chats");
-    return res.chatId;
-
-  } catch (err) {
-    console.error("openOrCreateChatWith failed:", err);
+    const result = await openOrCreateDm(me.id, user.id);
+    if (result?.blocked || !result?.chatId) throw new Error("Unavailable");
+    const { data: row, error } = await supabase.from("chats")
+      .select("id, is_group, chat_status, initiator_id, blocked_by, created_at")
+      .eq("id", result.chatId).single();
+    if (error || !row || row.is_group || row.blocked_by) throw new Error("Unavailable");
+    // Restore a previously archived DM only for the person choosing Add.
+    const { error: restoreError } = await supabase.from("hidden_chats")
+      .delete().eq("user_id", me.id).eq("chat_id", row.id);
+    if (restoreError) console.warn("Could not restore archived chat", restoreError);
+    onDirectChat({
+      ...row, otherId: user.id, other: user, name: user.username, avatar: user.avatar,
+      status: user.status, lastActivity: row.created_at, previewText: "",
+      chat_status: user.id === FLYR_USER_ID ? "accepted" : row.chat_status,
+    });
+  } catch {
+    setPickerError("Unable to add this person. Please try again.");
+  } finally {
+    setOpening(null);
   }
 }
 
-
-
-// Safe lowercase to prevent crashes
-const openOrCreateChat = async (targetUser) => {
-  if (!me?.id || !targetUser?.id) return;
-
-  const targetId = targetUser.id;
-
-  if (targetId === FLYR_USER_ID) {
-  const chatId = await ensureFlyrChat();
-
-  onSelectChat?.(
-    chats.find((c) => c.id === chatId) || {
-      id: chatId,
-      otherId: FLYR_USER_ID,
-      name: "Flyr",
-      is_group: false,
-      chat_status: "accepted",
-    }
-  );
-
-  setCurrentTab("Chats");
-  return;
-}
-
-  // =========================
-  // 1. BLOCK CHECK (HARD STOP)
-  // =========================
-  const { data: blocked } = await supabase
-    .from("blocked_users")
-    .select("*")
-    .or(
-      `and(blocker_id.eq.${me.id},blocked_id.eq.${targetId}),and(blocker_id.eq.${targetId},blocked_id.eq.${me.id})`
-    )
-    .maybeSingle();
-
-  if (blocked) {
-    console.log("🚫 Blocked — cannot open chat");
-    return;
-  }
-
-  // =========================
-  // 2. FIND EXISTING CHAT
-  // =========================
-  const { data: myChats } = await supabase
-    .from("chat_members")
-    .select("chat_id")
-    .eq("user_id", me.id);
-
-  const chatIds = (myChats || []).map((c) => c.chat_id);
-
-  if (chatIds.length > 0) {
-    const { data: members } = await supabase
-      .from("chat_members")
-      .select("chat_id, user_id")
-      .in("chat_id", chatIds);
-
-    // group members by chat
-    const chatMap = {};
-    for (const m of members || []) {
-      if (!chatMap[m.chat_id]) chatMap[m.chat_id] = [];
-      chatMap[m.chat_id].push(m.user_id);
-    }
-
-    // find 1:1 chat
-    const existingChatId = Object.entries(chatMap).find(
-      ([chatId, users]) =>
-        users.length === 2 &&
-        users.includes(me.id) &&
-        users.includes(targetId)
-    )?.[0];
-
-    if (existingChatId) {
-      console.log("✅ Opening existing chat:", existingChatId);
-
-      // 🔥 trigger your UI open logic
-      window.dispatchEvent(
-        new CustomEvent("rudal-open-chat", {
-          detail: { chatId: existingChatId },
-        })
-      );
-
-      return;
-    }
-  }
-
-  // =========================
-  // 3. CREATE NEW CHAT
-  // =========================
-  const { data: newChat, error } = await supabase
-    .from("chats")
-    .insert({
-      is_group: false,
-      chat_status: "pending",
-      initiator_id: me.id,
-    })
-    .select()
-    .single();
-
-  if (error || !newChat) {
-    console.error("❌ Chat creation failed:", error);
-    return;
-  }
-
-  // add members
-  await supabase.from("chat_members").insert([
-    { chat_id: newChat.id, user_id: me.id },
-    { chat_id: newChat.id, user_id: targetId },
-  ]);
-
-  console.log("🔥 Created new chat:", newChat.id);
-
-  // refresh + open
-  window.dispatchEvent(new Event("rudal-chat-created"));
-
-  window.dispatchEvent(
-    new CustomEvent("rudal-open-chat", {
-      detail: { chatId: newChat.id },
-    })
-  );
-};
 const safeLower = (v) =>
   typeof v === "string" ? v.toLowerCase() : "";
 
@@ -239,7 +124,8 @@ const safeLower = (v) =>
 const filteredUsers = profiles
   .filter((u) => u.id !== me?.id)
   .filter((u) =>
-    safeLower(u.username).includes(searchText.toLowerCase())
+    safeLower(u.username).includes(searchText.trim().toLowerCase()) ||
+    String(u.rudal_number || "").includes(searchText.trim())
   );
 
 
@@ -321,6 +207,7 @@ const incomingRequests = chats.filter(
   (c) =>
     !isFlyrChat(c) &&
     !c.is_group &&
+    !c.blocked_by &&
     c.chat_status === "pending" &&
     c.initiator_id !== myId
 );
@@ -331,7 +218,7 @@ const normalChats = chats.filter(
     c.is_group ||
     c.chat_status === "accepted" ||
     (
-      c.chat_status === "pending" &&
+      !c.blocked_by && c.chat_status === "pending" &&
       c.initiator_id === myId
     )
 );
@@ -342,6 +229,72 @@ const filteredChats = normalChats.filter((c) =>
 
   return (
     <div className="sidebar-left">
+          <style>{`
+            .request-list .request-item { display: flex; align-items: center; gap: 12px; padding: 10px var(--mobile-gutter, 14px); cursor: pointer; }
+            .request-list .request-item .chat-avatar { flex: none; width: 46px; height: 46px; margin: 0 !important; }
+            .request-list .request-item .chat-info { min-width: 0; margin: 0; }
+            .request-list .chat-preview { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+            .people-results { padding: 0 var(--mobile-gutter, 14px) 16px; }
+            .people-results h2 { font-size: 12px; text-transform: uppercase; color: var(--muted); margin: 12px 0 4px; }
+            .person-result { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line, #dedee4); }
+            .person-result > img, .person-result > span { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; color: #176895; background: #dceffa; font-weight: 600; }
+            .person-result strong, .person-result small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+            .person-result strong { color: #056aa2; font-size: 15px; }
+            .person-result small { margin-top: 3px; color: #646474; font-size: 13px; }
+            .person-result button { min-width: 64px; min-height: 36px; padding: 0 13px; border: none; border-radius: 22px; background: #262532; color: white; cursor: pointer; font-size: 13px; font-weight: 600; }
+            .person-result button:disabled { cursor: default; background: #e6e7ed; color: #50505e; }
+            body.dark-mode .person-result strong { color: var(--accent); }
+            body.dark-mode .person-result small { color: var(--muted); }
+            body.dark-mode .person-result button { background: #eeeef3; color: #22222a; }
+            body.dark-mode .person-result button:disabled { background: var(--field); color: var(--muted); }
+            .rudal-compose, .mobile-inbox-title { display: none; }
+            @media (max-width: 760px) {
+              .mobile-inbox-title {
+                display: block;
+                margin: 6px var(--mobile-gutter) 4px;
+                font-size: 14px;
+                font-weight: 600;
+                color: inherit;
+                opacity: .84;
+              }
+              .rudal-shell:not(.mobile-chat-open) .rudal-compose {
+                position: fixed;
+                right: max(18px, env(safe-area-inset-right, 0px));
+                bottom: calc(var(--mobile-nav-height, 56px) + 18px);
+                z-index: 20;
+                display: grid;
+                place-items: center;
+                width: 56px;
+                height: 56px;
+                padding: 0;
+                border: 0;
+                border-radius: 50%;
+                background: #0078d4;
+                color: white;
+                box-shadow: 0 3px 9px #0003;
+                cursor: pointer;
+              }
+              .rudal-compose:active { transform: scale(.95); }
+              .sidebar-left:has(.rudal-compose) .chat-list::after {
+                content: "";
+                display: block;
+                min-height: 84px;
+              }
+              .rudal-picker-heading {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 0 var(--mobile-gutter);
+              }
+              .rudal-picker-heading button {
+                background: transparent;
+                color: #1689dc;
+                border: 0;
+                min-height: 44px;
+                font-size: 16px;
+              }
+            }
+          `}</style>
       {/* ===== UPDATED PROFILE HEADER ===== */}
 <div className="profile-header">
 
@@ -415,55 +368,7 @@ const filteredChats = normalChats.filter((c) =>
 
       {currentTab === "Chats" && (
         <>
-          <style>{`
-            .rudal-compose, .mobile-inbox-title { display: none; }
-            @media (max-width: 760px) {
-              .mobile-inbox-title {
-                display: block;
-                margin: 6px var(--mobile-gutter) 4px;
-                font-size: 14px;
-                font-weight: 600;
-                color: inherit;
-                opacity: .84;
-              }
-              .rudal-shell:not(.mobile-chat-open) .rudal-compose {
-                position: fixed;
-                right: max(18px, env(safe-area-inset-right, 0px));
-                bottom: calc(var(--mobile-nav-height, 56px) + 18px);
-                z-index: 20;
-                display: grid;
-                place-items: center;
-                width: 56px;
-                height: 56px;
-                padding: 0;
-                border: 0;
-                border-radius: 50%;
-                background: #0078d4;
-                color: white;
-                box-shadow: 0 3px 9px #0003;
-                cursor: pointer;
-              }
-              .rudal-compose:active { transform: scale(.95); }
-              .sidebar-left:has(.rudal-compose) .chat-list::after {
-                content: "";
-                display: block;
-                min-height: 84px;
-              }
-              .rudal-picker-heading {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                padding: 0 var(--mobile-gutter);
-              }
-              .rudal-picker-heading button {
-                background: transparent;
-                color: #1689dc;
-                border: 0;
-                min-height: 44px;
-                font-size: 16px;
-              }
-            }
-          `}</style>
+
           {picking ? (
             <div className="rudal-picker-heading">
               <strong>New chat</strong>
@@ -495,7 +400,7 @@ const filteredChats = normalChats.filter((c) =>
       if (picking && !opening && e.key === "Escape") closePicker();
     }}
     value={searchText}
-    onChange={(e) => setSearchText(e.target.value)}
+    onChange={(e) => { setSearchText(e.target.value); setPickerError(""); }}
   />
 
   
@@ -583,54 +488,38 @@ const filteredChats = normalChats.filter((c) =>
         {currentTab === "Chats" && (
   <div className="chat-list">
     {!picking && !searchText && <h2 className="mobile-inbox-title">Chats</h2>}
-    {picking && opening && <div role="status">Opening chat…</div>}
-    {picking && pickerError && <div role="alert">{pickerError}</div>}
     {picking || searchText.length > 0 ? (
-      
-      // ---- USER SEARCH RESULTS ----
-      filteredUsers.length === 0 ? (
-        <div className="empty-msg">No users found</div>
-      ) : (
-        filteredUsers.map((user) => (
-          <div
-            key={user.id}
-            className="chat-item"
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.currentTarget.click();
-              }
-            }}
-            onClick={async () => {
-              if (opening) return;
-              if (!picking) return openOrCreateChatWith(user);
-              setOpening(true);
-              setPickerError("");
-              try {
-                const chatId = await openOrCreateChatWith(user);
-                if (typeof chatId === "string" || typeof chatId === "number") closePicker();
-                else setPickerError("Unable to open this chat. Please try again.");
-              } finally {
-                setOpening(false);
-              }
-            }}
-
-          >
-            <img
-              src={user.avatar || "https://i.pravatar.cc/100?img=5"}
-              className="chat-avatar"
-            />
-            <div className="chat-info">
-  <div className="chat-name">{user.username}</div>
-  <div className="chat-preview">{mergedStatus(user)}</div>
-</div>
-          </div>
-        ))
-      )
+      <section className="people-results" aria-label="People">
+        <h2>More people</h2>
+        {pickerError && <div role="alert">{pickerError}</div>}
+        {!inboxReady ? <div role="status">Loading…</div> : !filteredUsers.length ? (
+          <div className="empty-msg">No users found</div>
+        ) : filteredUsers.map(user => {
+          const dm = directByUser.get(user.id);
+          const pending = dm?.chat_status === "pending";
+          const outgoing = pending && dm.initiator_id === me.id;
+          const label = dm?.blocked_by === me.id ? "Blocked" : dm?.blocked_by ? "Unavailable" : outgoing ? "Requested" :
+            pending ? "Review" : dm ? "Chat" : opening === user.id ? "Adding…" : "Add";
+          return (
+            <div key={user.id} className="person-result">
+              {user.avatar ? <img src={user.avatar} alt="" /> :
+                <span aria-hidden="true">{user.username?.slice(0, 2)}</span>}
+              <div>
+                <strong>{user.username}</strong>
+                <small>{user.rudal_number || statusLabels[mergedStatus(user)]}</small>
+              </div>
+              <button type="button" disabled={!!opening || (outgoing && !dm?.blocked_by) || (!!dm?.blocked_by && dm.blocked_by !== me.id)}
+                onClick={() => {
+                  if (!dm) return requestChat(user);
+                  closePicker();
+                  setCurrentTab(pending ? "Requests" : "Chats");
+                  onSelectChat(dm);
+                }}>{label}</button>
+            </div>
+          );
+        })}
+      </section>
     ) : (
-      
       // ---- NORMAL CHAT LIST ----
       filteredChats.length === 0 ? (
         <div className="empty-msg">No Chats found</div>
@@ -686,7 +575,7 @@ const filteredChats = normalChats.filter((c) =>
       : chat.is_group && chat.last_sender_name
         ? `${chat.last_sender_name}: ${chat.previewText}`
         : chat.previewText
-    : "No messages yet"}
+    : chat.chat_status === "pending" ? "Request sent" : "No messages yet"}
 </div>
 </div>
           </div>
@@ -707,7 +596,7 @@ const filteredChats = normalChats.filter((c) =>
     activeChatId === chat.id ? "active" : ""
   }`}
  onClick={() => {
-  console.log("REQUEST CLICKED:", chat);
+
   onSelectChat && onSelectChat(chat);
 }}
 >
@@ -719,7 +608,7 @@ const filteredChats = normalChats.filter((c) =>
 
           <div className="chat-info">
             <div className="chat-name">{chat.name}</div>
-            <div className="chat-preview">Message request</div>
+            <div className="chat-preview">{chat.previewText || "Message request"}</div>
           </div>
 
          
