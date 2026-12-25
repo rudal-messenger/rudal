@@ -532,71 +532,7 @@ useEffect(() => {
   // ✅ DO NOT depend on `me`
 }, [userId, manualStatus, lastActive]);
 
-  // ---------- LOAD PROFILE + CHATS + CALLS ----------
-  useEffect(() => {
-    (async () => {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        const user = session?.user;
-        if (!user) return;
-
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select(
-  "id, username, email, avatar, status, rudal_number, rudal_country_code"
-)
-          .eq("id", user.id)
-          .maybeSingle();
-
-        const my = {
-          id: user.id,
-          username: prof?.username || user.email.split("@")[0],
-          email: prof?.email || user.email,
-          avatar:
-            prof?.avatar ||
-            "https://fvikcpdlrduilqwetkbd.supabase.co/storage/v1/object/public/avatars/user-avatars/rudal-default.jpg",
-          status: prof?.status || "online",
-          rudal_number: prof?.rudal_number || null,
-rudal_country_code: prof?.rudal_country_code || null,
-        };
-        setMe(my);
-
-      
-
-        const { data: others } = await supabase
-          .from("profiles")
-          .select("id, username, avatar")
-          .neq("id", user.id);
-        setProfiles(others || []);
-
-        await ensureFlyrChat();
-
-        const { data: hidden } = await supabase
-          .from("hidden_chats")
-          .select("chat_id")
-          .eq("user_id", user.id);
-        const hiddenIds = new Set((hidden || []).map((h) => h.chat_id));
-
-        const { data: memberChats } = await supabase
-          .from("chat_members")
-          .select("chat_id")
-          .eq("user_id", user.id);
-        const chatIds = (memberChats || [])
-          .map((m) => m.chat_id)
-          .filter((id) => !hiddenIds.has(id));
-
-        if (!chatIds.length) {
-          setChats([]);
-        } else {
-          const { data: baseChats } = await supabase
-            .from("chats")
-.select("id, is_group, title, avatar, created_at, initiator_id, chat_status, blocked_by")
-            .in("id", chatIds);
-
-          const enriched = await Promise.all(
-            baseChats.map(async (c) => {
+  async function enrichChat(c, user) {
               let name = c.title;
               let avatar = c.avatar;
               let status = "online";
@@ -661,12 +597,81 @@ status = op?.status || "offline";
   last_from: lastMsg?.from_id || null,
   lastActivity: lastMsg?.created_at || c.created_at,
 };
-            })
+  }
+
+  const [inboxReady, setInboxReady] = useState(false);
+  // ---------- LOAD PROFILE + CHATS + CALLS ----------
+  useEffect(() => {
+    (async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (!user) return;
+
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select(
+  "id, username, email, avatar, status, rudal_number, rudal_country_code"
+)
+          .eq("id", user.id)
+          .maybeSingle();
+
+        const my = {
+          id: user.id,
+          username: prof?.username || user.email.split("@")[0],
+          email: prof?.email || user.email,
+          avatar:
+            prof?.avatar ||
+            "https://fvikcpdlrduilqwetkbd.supabase.co/storage/v1/object/public/avatars/user-avatars/rudal-default.jpg",
+          status: prof?.status || "online",
+          rudal_number: prof?.rudal_number || null,
+rudal_country_code: prof?.rudal_country_code || null,
+        };
+        setMe(my);
+
+      
+
+        const { data: others } = await supabase
+          .from("profiles")
+          .select("id, username, avatar, status, rudal_number")
+          .neq("id", user.id);
+        setProfiles(others || []);
+
+        await ensureFlyrChat();
+
+        const { data: hidden } = await supabase
+          .from("hidden_chats")
+          .select("chat_id")
+          .eq("user_id", user.id);
+        const hiddenIds = new Set((hidden || []).map((h) => h.chat_id));
+
+        const { data: memberChats } = await supabase
+          .from("chat_members")
+          .select("chat_id")
+          .eq("user_id", user.id);
+        const chatIds = (memberChats || [])
+          .map((m) => m.chat_id)
+          .filter((id) => !hiddenIds.has(id));
+
+        if (!chatIds.length) {
+          setChats([]);
+        } else {
+          const { data: baseChats } = await supabase
+            .from("chats")
+.select("id, is_group, title, avatar, created_at, initiator_id, chat_status, blocked_by")
+            .in("id", chatIds);
+
+          const enriched = await Promise.all(
+            baseChats.map(c => enrichChat(c, user))
           );
 
           enriched.sort((a, b) => new Date(b.lastActivity) - new Date(a.lastActivity));
           setChats(enriched);
         }
+
+        setInboxReady(true);
 
         // -------- Load call history --------
         const { data: rawCalls } = await supabase
@@ -692,6 +697,83 @@ status = op?.status || "offline";
       }
     })();
   }, []);
+
+  // A request can arrive before its first message. Keep membership changes
+  // separate from the message stream so drafts and search survive updates.
+  function mergeDirectChat(chat) {
+    setChats(list => [chat, ...list.filter(item => item.id !== chat.id)]);
+  }
+
+  function onRequestDecision(id, patch) {
+    setChats(list => list.map(item => item.id === id ? { ...item, ...patch } : item));
+    setActiveChat(current => current?.id !== id ? current :
+      patch.blocked_by ? null : { ...current, ...patch });
+    if (patch.chat_status === "accepted") setCurrentTab("Chats");
+  }
+
+  useEffect(() => {
+    if (!inboxReady || !me?.id) return;
+    let disposed = false;
+    let generation = 0;
+    async function syncRequests() {
+      if (disposed || document.hidden) return;
+      const revision = ++generation;
+      try {
+        const { data: memberships, error } = await supabase.from("chat_members")
+          .select("chat_id").eq("user_id", me.id);
+        if (error) throw error;
+        if (!memberships.length) return;
+        const { data: rows, error: readError } = await supabase.from("chats")
+          .select("id, is_group, created_at, chat_status, initiator_id, blocked_by")
+          .eq("is_group", false).in("id", memberships.map(m => m.chat_id));
+        if (readError) throw readError;
+        const known = new Map(sidebarChatsRef.current.map(c => [c.id, c]));
+        const changes = rows.filter(row => {
+          const previous = known.get(row.id);
+          return previous && previous.otherId !== FLYR_USER_ID &&
+            (previous.chat_status !== row.chat_status || previous.blocked_by !== row.blocked_by ||
+             previous.initiator_id !== row.initiator_id);
+        });
+        const incoming = rows.filter(row => !known.has(row.id) && !row.blocked_by &&
+          row.chat_status === "pending" && row.initiator_id !== me.id);
+        let additions = [];
+        if (incoming.length) {
+          const { data: hidden, error: hiddenError } = await supabase.from("hidden_chats")
+            .select("chat_id").eq("user_id", me.id);
+          if (hiddenError) throw hiddenError;
+          const visible = incoming.filter(row => !hidden.some(h => h.chat_id === row.id));
+          additions = await Promise.all(visible.map(row => enrichChat(row, me)));
+        }
+        if (disposed || revision !== generation || (!changes.length && !additions.length)) return;
+        setChats(list => {
+          const updated = list.map(item => {
+            const row = changes.find(c => c.id === item.id);
+            return row && known.get(item.id)?.chat_status === item.chat_status &&
+              known.get(item.id)?.blocked_by === item.blocked_by ? { ...item, ...row } : item;
+          });
+          return [...additions.filter(c => c.otherId && !list.some(i => i.id === c.id)), ...updated];
+        });
+      } catch (error) {
+        console.error("Could not refresh chat requests", error);
+      }
+    }
+    const channel = supabase.channel("inbox-requests:" + me.id)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "chat_members",
+        filter: "user_id=eq." + me.id }, syncRequests)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "chats" }, syncRequests)
+      .subscribe();
+    const timer = setInterval(syncRequests, 20000);
+    window.addEventListener("focus", syncRequests);
+    document.addEventListener("visibilitychange", syncRequests);
+    syncRequests();
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", syncRequests);
+      document.removeEventListener("visibilitychange", syncRequests);
+      supabase.removeChannel(channel);
+    };
+  }, [inboxReady, me?.id]);
 
  // Realtime chat previews
 const sidebarChatsRef = useRef(chats);
@@ -945,7 +1027,7 @@ useEffect(() => {
             window.focus();
 
             setActiveChat(chat);
-            setCurrentTab("Chats");
+            setCurrentTab(chat.chat_status === "pending" && chat.initiator_id !== me.id ? "Requests" : "Chats");
 
             notification.close();
           };
@@ -1278,6 +1360,8 @@ const handleDialCall = async (number) => {
       setCurrentTab(tab);
       setActiveChat(null);
     }}
+    onDirectChat={mergeDirectChat}
+    inboxReady={inboxReady}
     activeChatId={activeChat?.id}
     onSelectChat={(c) =>
   setActiveChat(chats.find((item) => item.id === c.id) || c)
@@ -1300,7 +1384,8 @@ const handleDialCall = async (number) => {
   activeChat ? (
     <ChatWindow
   ref={chatWindowRef}
-  chat={activeChat}
+  chat={chats.find(c => c.id === activeChat.id) || activeChat}
+  onRequestDecision={onRequestDecision}
   me={me}
   statusMap={statusMap}
   onlineIds={onlineIds}
