@@ -53,6 +53,27 @@ export default function SidebarLeft({
   const [showStatusMenu, setShowStatusMenu] = useState(false);
   const [onlineMap, setStatusMap] = useState({});
 const [searchText, setSearchText] = useState("");
+const searchInput = React.useRef(null);
+const [picking, setPicking] = useState(false);
+const [opening, setOpening] = useState(false);
+const [pickerError, setPickerError] = useState("");
+
+function closePicker() {
+  setPicking(false);
+  setSearchText("");
+  setPickerError("");
+}
+
+useEffect(() => {
+  if (!picking) return;
+  const mobile = window.matchMedia("(max-width: 760px)");
+  if (!mobile.matches || currentTab !== "Chats") {
+    closePicker();
+    return;
+  }
+  mobile.addEventListener("change", closePicker);
+  return () => mobile.removeEventListener("change", closePicker);
+}, [picking, currentTab]);
 const [users, setUsers] = useState([]);
 const [searchResults, setSearchResults] = useState([]);
 
@@ -83,6 +104,7 @@ async function openOrCreateChatWith(user) {
 window.dispatchEvent(new Event("rudal-chat-created"));
 
     setCurrentTab("Chats");
+    return res.chatId;
 
   } catch (err) {
     console.error("openOrCreateChatWith failed:", err);
@@ -389,11 +411,79 @@ const filteredChats = normalChats.filter((c) =>
 </div>
 
 
+      {currentTab === "Chats" && (
+        <>
+          <style>{`
+            .rudal-compose { display: none; }
+            @media (max-width: 760px) {
+              .rudal-shell:not(.mobile-chat-open) .rudal-compose {
+                position: fixed;
+                right: max(18px, env(safe-area-inset-right, 0px));
+                bottom: calc(var(--mobile-nav-height, 56px) + 18px);
+                z-index: 20;
+                display: grid;
+                place-items: center;
+                width: 56px;
+                height: 56px;
+                padding: 0;
+                border: 0;
+                border-radius: 50%;
+                background: #0078d4;
+                color: white;
+                box-shadow: 0 3px 9px #0003;
+                cursor: pointer;
+              }
+              .rudal-compose:active { transform: scale(.95); }
+              .sidebar-left:has(.rudal-compose) .chat-list::after {
+                content: "";
+                display: block;
+                min-height: 84px;
+              }
+              .rudal-picker-heading {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 0 var(--mobile-gutter);
+              }
+              .rudal-picker-heading button {
+                background: transparent;
+                color: #1689dc;
+                border: 0;
+                min-height: 44px;
+                font-size: 16px;
+              }
+            }
+          `}</style>
+          {picking ? (
+            <div className="rudal-picker-heading">
+              <strong>New chat</strong>
+              <button type="button" disabled={opening} onClick={closePicker}>Cancel</button>
+            </div>
+          ) : !searchText && (
+            <button type="button" className="rudal-compose" aria-label="New chat"
+              onClick={() => {
+                setPicking(true);
+                searchInput.current?.focus();
+              }}>
+              <svg width="25" height="25" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"
+                strokeLinejoin="round" aria-hidden="true">
+                <path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7" />
+                <path d="m10 14 1-3 8-8a1.4 1.4 0 0 1 2 2l-8 8-3 1Z" />
+              </svg>
+            </button>
+          )}
+        </>
+      )}
       {/* ===== GLOBAL SEARCH ===== */}
       <div className="global-search">
   <input
     type="text"
-    placeholder="Search Rudal"
+    ref={searchInput}
+    placeholder={picking ? "Search people" : "Search Rudal"}
+    onKeyDown={(e) => {
+      if (picking && !opening && e.key === "Escape") closePicker();
+    }}
     value={searchText}
     onChange={(e) => setSearchText(e.target.value)}
   />
@@ -482,7 +572,9 @@ const filteredChats = normalChats.filter((c) =>
       <div className="sidebar-content">
         {currentTab === "Chats" && (
   <div className="chat-list">
-    {searchText.length > 0 ? (
+    {picking && opening && <div role="status">Opening chat…</div>}
+    {picking && pickerError && <div role="alert">{pickerError}</div>}
+    {picking || searchText.length > 0 ? (
       
       // ---- USER SEARCH RESULTS ----
       filteredUsers.length === 0 ? (
@@ -492,7 +584,27 @@ const filteredChats = normalChats.filter((c) =>
           <div
             key={user.id}
             className="chat-item"
-            onClick={() => openOrCreateChatWith(user)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.currentTarget.click();
+              }
+            }}
+            onClick={async () => {
+              if (opening) return;
+              if (!picking) return openOrCreateChatWith(user);
+              setOpening(true);
+              setPickerError("");
+              try {
+                const chatId = await openOrCreateChatWith(user);
+                if (typeof chatId === "string" || typeof chatId === "number") closePicker();
+                else setPickerError("Unable to open this chat. Please try again.");
+              } finally {
+                setOpening(false);
+              }
+            }}
 
           >
             <img
