@@ -205,3 +205,160 @@ html,body,#root{height:100%;margin:0;background:var(--bg)}
     border-radius: 10px;
   }
 }
+
+/* Compact mobile inbox */
+@media (max-width: 760px) {
+  .rudal-shell .sidebar-left .profile-header {
+    padding: calc(7px + env(safe-area-inset-top, 0px)) var(--mobile-gutter) 9px !important;
+    gap: 0;
+    min-height: calc(54px + env(safe-area-inset-top, 0px));
+  }
+  .rudal-shell .sidebar-left .profile-header .profile-avatar-wrapper {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 34px;
+    height: 34px;
+  }
+  .rudal-shell .sidebar-left .profile-avatar-wrapper .profile-avatar {
+    width: 34px;
+    height: 34px;
+  }
+  .rudal-shell .sidebar-left .profile-avatar-wrapper .avatar-status {
+    width: 11px;
+    height: 11px;
+  }
+  .rudal-shell .profile-header .profile-info {
+    max-width: calc(50% - 26px);
+    position: static;
+  }
+  .rudal-shell .profile-header .profile-info .profile-top-row { position: static; }
+  .rudal-shell .profile-header .profile-info .profile-name {
+    max-width: 100%;
+    font-size: 14px;
+  }
+  .rudal-shell .sidebar-left .profile-header .profile-info .status-toggle {
+    max-width: 100%;
+    font-size: 12px;
+  }
+  .rudal-shell .status-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .rudal-shell .sidebar-left .profile-header .status-dropdown { top: 100% !important; }
+  .rudal-shell .sidebar-left > .global-search { padding: 0 var(--mobile-gutter) 10px !important; }
+  .rudal-shell .global-search input { width: calc(100% - 40px) !important; padding: 0 10px; height: 34px; }
+  .rudal-shell .global-search .dialpad-btn {
+    top: 0;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 9px;
+    background: #f1f1f2;
+  }
+  .rudal-shell .dialpad-icon { width: 21px; height: 21px; }
+  .rudal-shell .chat-list .chat-item { gap: 11px; min-height: 68px; padding-block: 7px; }
+  .rudal-shell .chat-list .chat-name { font-size: 16px; font-weight: 450; }
+  .rudal-shell .chat-list .chat-preview { font-size: 14px; }
+  .rudal-shell .chat-list .chat-info { gap: 3px; }
+  .rudal-shell .mobile-bottom-nav .mobile-nav-button { font-size: 10px; gap: 3px; }
+  .rudal-shell .mobile-nav-button img { width: 21px; height: 21px; }
+  .rudal-shell:not(.mobile-chat-open) .sidebar-left .rudal-compose {
+    width: 49px;
+    height: 49px;
+    right: max(16px, env(safe-area-inset-right, 0px));
+    bottom: calc(var(--mobile-nav-height) + 16px);
+    background: linear-gradient(145deg, #00aff4, #0078d4);
+  }
+  .rudal-shell .rudal-compose svg { width: 22px; height: 22px; }
+}
+
+/* Shared surfaces for the saved Appearance preference */
+body.dark-mode {
+  color-scheme: dark;
+  --bg: #19191c;
+  --sidebar-bg: var(--bg);
+  --chat-bg: var(--bg);
+  --panel: #222227;
+  --field: #2b2b31;
+  --line: #38383f;
+  --ink: #f3f3f6;
+  --muted: #b0b0b9;
+  --accent: #42baff;
+  --bubble-me: #075e9d;
+  --bubble-you: var(--field);
+  color: var(--ink);
+}
+
+/* Legacy view styles specify individual light backgrounds, including inline styles. */
+body.dark-mode :is(#root, .rudal-shell, .sidebar-left, .sidebar-content, .profile-header,
+  .global-search, .sidebar-tabs, .chat-list, .request-list, .call-list, .mobile-bottom-nav,
+  .chat-area, .chat-window, .messages-container, .chat-header, .input-bar, .empty-chat,
+  .call-history, .settings-page, .settings-bottom, .sidebar-right, .sr-body, .sr-list,
+  .dialpad, .rvCal, .rvMonthGrid, .rvCalGridWrap, .rvDay, .ms-wrap, .loading-screen) {
+  background-color: var(--bg) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+body.dark-mode :is(.chat-item, .request-item, .call-item, .status-option, .message-bubble,
+  .tab-btn, .mobile-nav-button, .settings-nav-item, .settings-field-row, .settings-toggle-row,
+  .settings-link-row, .sr-row, .member-item, .rvDayTop, .status-toggle, .settings-btn,
+  .chat-header-buttons button, .sr-close, .rvCalToolbar, .my-number) {
+  background: transparent !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+body.dark-mode :is(.settings-modal, .settings-nav, .settings-profile-header, .settings-nav-title,
+  .hover-card, .contact-hover-card, .status-dropdown, .manage-modal, .block-modal,
+  .sr-header, .sr-footer, .request-bar, .blocked-banner, .flyr-notice, .call-card,
+  .incoming-call-box, .incoming-call-popup, .incoming-call-content, .my-number-box,
+  .rvModalCard, .rvWeekdays, .rvWeekday, .rvCalHeader, .ms-card, .ms-panel) {
+  background: var(--panel) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+body.dark-mode :is(.profile-name, .chat-name, .chat-header-name, .call-name, .hover-card-name,
+  .member-name, .request-text, .sr-uname, .settings-profile-name, .settings-field-info strong,
+  .settings-page strong, .settings-row-main, .settings-about, .settings-nav-title,
+  .rvMonth, .rvDayNum, .rvModalCard h2, .rvModalCard label, .digit, .dialpad-display,
+  .dialpad-header, .ms-title, .ms-appname, .ms-label, .ms-identityEmail, .popup-name) {
+  color: var(--ink) !important;
+}
+body.dark-mode :is(.chat-preview, .chat-header-status, .call-details, .status-text, .sr-status,
+  .hover-card-status, .hover-card-phone, .settings-description, .settings-field-info span,
+  .settings-section-label, .settings-chevron, .empty-msg, .no-messages, .loading-msgs,
+  .typing-indicator, .letters, .rvCalViewLabel, .ms-sub, .mobile-nav-button:not(.active),
+  .tab-btn:not(.active), .tab-btn:not(.active) .tab-label) { color: var(--muted) !important; }
+body.dark-mode :is(.rudal-shell, .ms-card, .rvModalCard, .sidebar-right, .manage-modal)
+  :is(input:not([type=checkbox]):not([type=radio]), textarea, select),
+body.dark-mode :is(.dialpad-btn, .dial-key, .rvBtn, .settings-close, .settings-cancel,
+  .cancel-btn, .ms-btn-secondary, .redial-btn, .settings-switch:not(.on)) {
+  color: var(--ink) !important;
+  background: var(--field) !important;
+  border-color: var(--line) !important;
+}
+body.dark-mode :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+body.dark-mode :is(input, textarea, select, button):focus-visible { outline: 2px solid var(--accent); }
+body.dark-mode :is(.chat-item, .call-item, .request-item, .sr-row, .settings-nav-item,
+  .settings-link-row, .status-option, .rvDay, .dial-key):hover { background: var(--field) !important; }
+body.dark-mode :is(.chat-item.active, .chat-item.selected, .request-item.active, .sr-row.selected,
+  .settings-nav-item.active, .rvDay.today) { background: #153952 !important; }
+body.dark-mode :is(.mobile-nav-button.active, .tab-btn.active, .tab-btn.active .tab-label,
+  .message-username, .rudal-picker-heading button, .settings-outline-button,
+  .link-btn, .rvMore, .sr-add, .mobile-chat-back) { color: var(--accent) !important; }
+body.dark-mode :is(.settings-outline-button, .sr-add, .link-btn) { background: transparent !important; }
+body.dark-mode :is(.dialpad-icon, .tab-btn:not(.active) img, .mobile-nav-button:not(.active) img) {
+  filter: brightness(0) invert(.74);
+}
+body.dark-mode .avatar-status { border-color: var(--bg) !important; }
+body.dark-mode .message-bubble .bubble-inner {
+  background: var(--bubble-you) !important;
+  color: var(--ink) !important;
+}
+body.dark-mode .message-bubble.you .bubble-inner { background: var(--bubble-me) !important; }
+body.dark-mode .bubble-inner a { color: #b9eaff; text-decoration: underline; }
+body.dark-mode .chat-window.flyr-chat-background .messages-container { background: #101017cc !important; }
+body.dark-mode .rvCal .rvEvent { background: #15496e; color: #e2f5ff; }
+body.dark-mode .rvCal .rvDay.today .rvDayNum { background: #006ebc; color: white !important; }
+
+body.dark-mode .rudal-shell .global-search input { background: var(--field) !important; }
+body.dark-mode .sidebar-left > .global-search { background: var(--bg) !important; }
