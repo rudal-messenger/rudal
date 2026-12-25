@@ -5,7 +5,7 @@ import {
 } from "../../utils/flyr";
 
 export async function openOrCreateDm(meId, otherId) {
-  if (!meId || !otherId) return null;
+  if (!meId || !otherId || meId === otherId) return null;
 
   if (otherId === FLYR_USER_ID) {
     return {
@@ -31,34 +31,18 @@ export async function openOrCreateDm(meId, otherId) {
     counts[m.chat_id] = (counts[m.chat_id] || 0) + 1;
   });
 
-  const existingChatId = Object.keys(counts).find(
-    (chatId) => counts[chatId] === 2
-  );
-
-  if (existingChatId) {
-    const { data: chat, error: chatError } = await supabase
+  // Shared groups are not direct conversations. Never reuse them for requests.
+  const shared = Object.keys(counts).filter(id => counts[id] === 2);
+  if (shared.length) {
+    const { data: direct, error: lookupError } = await supabase
       .from("chats")
-      .select("*")
-      .eq("id", existingChatId)
-      .single();
-
-    if (chatError) {
-      console.error("chat fetch failed", chatError);
-      return null;
-    }
-
-    if (chat.blocked_by) {
-      if (chat.blocked_by === meId) {
-        return {
-          chatId: existingChatId,
-          blocked: true,
-        };
-      }
-
-      return { blocked: true };
-    }
-
-    return { chatId: existingChatId };
+      .select("id, blocked_by, chat_status, initiator_id")
+      .in("id", shared)
+      .eq("is_group", false);
+    if (lookupError) throw lookupError;
+    if (direct.some(chat => chat.blocked_by)) return { blocked: true };
+    const existing = direct.find(chat => chat.chat_status === "accepted") || direct[0];
+    if (existing) return { chatId: existing.id };
   }
 
   // Neuen normalen Chat mit Nachrichtenanfrage erstellen.
